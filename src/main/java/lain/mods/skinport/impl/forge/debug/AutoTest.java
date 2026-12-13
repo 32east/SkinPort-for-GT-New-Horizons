@@ -905,6 +905,11 @@ public class AutoTest
                 ShotImage without = shot.take(mc.thePlayer);
                 boolean visible = layerVisible(skin, part, slim);
                 boolean changed = !without.equals(all);
+                if (part == SkinCustomization.hat && visible && !changed && hatMatchesHead(skin))
+                {
+                    note("layer hat comparison inconclusive: its visible pixels match the head beneath it");
+                    continue;
+                }
                 check(changed == visible, "layer " + part.name() + (visible ? " can be hidden" : " is empty on this skin and hiding it changes nothing"), String.format("%.2f%% of the player changed", 100 * ShotImage.mismatch(all, without, 0)));
             }
             SkinCustomization.ClientFlags = base & ~SkinCustomization.of(LAYERS);
@@ -951,6 +956,24 @@ public class AutoTest
                     if ((skin.getRGB(x, y) >>> 24) > 26) // the alpha test drops anything at 0.1 or below
                         return true;
         return false;
+    }
+
+    /** A head overlay that only repeats the base colors cannot be checked by a front/back color comparison. */
+    private static boolean hatMatchesHead(BufferedImage skin)
+    {
+        for (int face : new int[] { 40, 56 })
+        {
+            for (int y = 8; y < 16; y++)
+            {
+                for (int x = face; x < face + 8; x++)
+                {
+                    int hat = skin.getRGB(x, y);
+                    if ((hat >>> 24) > 26 && (hat & 0xFFFFFF) != (skin.getRGB(x - 32, y) & 0xFFFFFF))
+                        return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void testCustomizeScreen()

@@ -123,6 +123,7 @@ public class ForgeSkinPort
     {
         if (event.getSide().isClient())
         {
+            proxy.verifyCompatibility();
             loadOptions();
 
             Configuration config = new Configuration(event.getSuggestedConfigurationFile());

@@ -1,6 +1,7 @@
 package lain.mods.skinport.impl.forge.debug;
 
 import java.nio.IntBuffer;
+import lain.mods.skinport.impl.forge.SkinCustomization;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -10,6 +11,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.item.ItemStack;
 
 /**
  * Draws a player the way the inventory screen does - on its own, front and back side by side -
@@ -45,6 +47,9 @@ final class PlayerShot
         if (framebuffer == null)
             framebuffer = new Framebuffer(WIDTH, HEIGHT, true);
 
+        int selectedSlot = player.inventory.currentItem;
+        ItemStack held = player.inventory.getCurrentItem();
+        int skinFlags = SkinCustomization.ClientFlags;
         int ticks = player.ticksExisted;
         float swing = player.swingProgress, prevSwing = player.prevSwingProgress;
         float limb = player.limbSwing, limbAmount = player.limbSwingAmount, prevLimbAmount = player.prevLimbSwingAmount;
@@ -58,6 +63,12 @@ final class PlayerShot
         float viewY = RenderManager.instance.playerViewY;
         try
         {
+            // A pack can give the player an item on join, and a cape arrives separately from the skin.
+            // Keep both out of the offscreen comparison.
+            if (held != null)
+                player.inventory.mainInventory[selectedSlot] = null;
+            if (player == mc.thePlayer)
+                SkinCustomization.ClientFlags &= ~SkinCustomization.cape.getFlag();
             player.ticksExisted = 0;
             player.swingProgress = player.prevSwingProgress = 0F;
             player.limbSwing = player.limbSwingAmount = player.prevLimbSwingAmount = 0F;
@@ -106,6 +117,9 @@ final class PlayerShot
         }
         finally
         {
+            if (held != null)
+                player.inventory.mainInventory[selectedSlot] = held;
+            SkinCustomization.ClientFlags = skinFlags;
             mc.getFramebuffer().bindFramebuffer(true);
             player.ticksExisted = ticks;
             player.swingProgress = swing;

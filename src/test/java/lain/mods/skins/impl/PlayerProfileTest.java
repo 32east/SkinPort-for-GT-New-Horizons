@@ -1,10 +1,15 @@
 package lain.mods.skins.impl;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -12,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import lain.mods.skins.api.SkinBundle;
@@ -20,10 +26,16 @@ import lain.mods.skins.api.interfaces.IPlayerProfile;
 import lain.mods.skins.api.interfaces.ISkin;
 import lain.mods.skins.api.interfaces.ISkinProvider;
 import lain.mods.skins.api.interfaces.ISkinProviderService;
+import lain.mods.skins.providers.UserManagedSkinProvider;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class PlayerProfileTest
 {
+
+    @Rule
+    public final TemporaryFolder files = new TemporaryFolder();
 
     private static final String NAME = "Someone";
     private static final UUID OFFLINE = UUID.nameUUIDFromBytes(("OfflinePlayer:" + NAME).getBytes(StandardCharsets.UTF_8));
@@ -64,6 +76,28 @@ public class PlayerProfileTest
         assertEquals("bundle", cache.get(profile));
         // A second wrapper around a profile with the same id and name is the same player
         assertEquals(profile, new PlayerProfile(profile(OFFLINE)));
+    }
+
+    @Test
+    public void loadsCustomSkinByNameWithAnOfflineUuid() throws Exception
+    {
+        Path workDir = files.getRoot().toPath();
+        UserManagedSkinProvider provider = new UserManagedSkinProvider(workDir);
+        Path png = workDir.resolve("skins").resolve(NAME + ".png");
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(8, 8, 0xFFCC5533);
+        assertTrue(ImageIO.write(image, "png", png.toFile()));
+
+        ISkin skin = provider.getSkin(new PlayerProfile(profile(OFFLINE)));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!skin.isSettled() && System.nanoTime() < deadline)
+            Thread.sleep(5);
+
+        assertTrue("local skin should resolve for the offline profile", skin.isDataReady());
+        ByteBuffer data = skin.getData().duplicate();
+        byte[] loaded = new byte[data.remaining()];
+        data.get(loaded);
+        assertArrayEquals(Files.readAllBytes(png), loaded);
     }
 
     /** A provider whose skins the test completes by hand. */

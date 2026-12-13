@@ -468,6 +468,13 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
     }
 
     @Override
+    public void verifyCompatibility()
+    {
+        if (Loader.isModLoaded("simpleskinbackport"))
+            throw new SkinPortConflictException();
+    }
+
+    @Override
     public void registerAutoTest()
     {
         if (!AutoTest.ENABLED)
