@@ -14,3 +14,13 @@ SkinPort works with a server that is running without SkinPort.
 For a local skin override on an offline-mode server, put a PNG named exactly like the
 player's nickname in the instance's `cachedImages/skins/` folder. SkinPort also checks the
 configured skin providers, including the custom server providers.
+
+A dedicated server running SkinPort can impose its CustomServer2 providers on joining
+clients. In the server's `config/skinport.cfg`, set `useCustomServer=true` in the
+`server` category together with `hostCustomServerSkin` and `hostCustomServerCape`
+(the same `%name%`/`%uuid%`/`%auto%` templates as on the client), then restart the server.
+The server sends these
+to the client on login, and they replace the client's own CustomServer2 settings for
+that connection. When the server does not enable it, the client's settings apply
+unchanged; disconnecting restores them as well. Servers without SkinPort never override
+the client.

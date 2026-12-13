@@ -534,6 +534,7 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
     @SubscribeEvent
     public void handleEvent(ClientDisconnectionFromServerEvent event)
     {
+        ForgeSkinPort.clearServerCustomServerSettings();
         SkinCustomization.Flags.clear(Side.CLIENT);
         states.clear();
     }

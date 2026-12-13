@@ -256,6 +256,12 @@ public class SkinProviderAPI
             }
 
             @Override
+            public void invalidateCache()
+            {
+                cache.invalidateAll();
+            }
+
+            @Override
             public ISkin getSkin(IPlayerProfile profile)
             {
                 if (profile == null)

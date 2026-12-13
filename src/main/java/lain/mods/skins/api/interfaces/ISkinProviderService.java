@@ -8,6 +8,8 @@ public interface ISkinProviderService extends ISkinProvider
      */
     void clearProviders();
 
+    void invalidateCache();
+
     /**
      * @param provider the provider to register.
      * @return true if successful.

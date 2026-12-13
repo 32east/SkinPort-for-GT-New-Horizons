@@ -17,6 +17,7 @@ import lain.mods.skinport.impl.forge.network.packet.PacketGet0;
 import lain.mods.skinport.impl.forge.network.packet.PacketGet1;
 import lain.mods.skinport.impl.forge.network.packet.PacketPut0;
 import lain.mods.skinport.impl.forge.network.packet.PacketPut1;
+import lain.mods.skinport.impl.forge.network.packet.PacketPut2;
 import lain.mods.skins.api.SkinProviderAPI;
 import lain.mods.skins.api.interfaces.IPlayerProfile;
 import lain.mods.skins.api.interfaces.ISkin;
@@ -27,6 +28,8 @@ import lain.mods.skins.impl.SkinData;
 import lain.mods.skins.impl.SkinLog;
 import lain.mods.skins.providers.CrafatarCapeProvider;
 import lain.mods.skins.providers.CrafatarSkinProvider;
+import lain.mods.skins.providers.CustomServerSettings;
+import lain.mods.skins.providers.CustomServerSettingsStore;
 import lain.mods.skins.providers.CustomServerCapeProvider;
 import lain.mods.skins.providers.CustomServerCapeProvider2;
 import lain.mods.skins.providers.CustomServerSkinProvider;
@@ -82,6 +85,11 @@ public class ForgeSkinPort
     @SidedProxy(clientSide = "lain.mods.skinport.init.forge.ClientProxy", serverSide = "lain.mods.skinport.init.forge.CommonProxy")
     public static CommonProxy proxy = new CommonProxy();
     public static NetworkManager network = new NetworkManager("skinport");
+    public static final CustomServerSettingsStore customServerSettings = new CustomServerSettingsStore();
+    public static volatile CustomServerSettings serverCustomServerSettings = CustomServerSettings.DISABLED;
+
+    private static CustomServerSkinProvider2 customServerSkinProvider;
+    private static CustomServerCapeProvider2 customServerCapeProvider;
 
     public static void loadOptions()
     {
@@ -118,6 +126,44 @@ public class ForgeSkinPort
         }
     }
 
+    public static void applyClientCustomServerSettings(CustomServerSettings settings)
+    {
+        customServerSettings.setClient(settings);
+        refreshCustomServerProviders();
+    }
+
+    public static void applyServerCustomServerSettings(CustomServerSettings settings)
+    {
+        if (customServerSettings.setServer(settings))
+            refreshCustomServerProviders();
+    }
+
+    public static void clearServerCustomServerSettings()
+    {
+        if (customServerSettings.clearServer())
+            refreshCustomServerProviders();
+    }
+
+    private static CustomServerSettings readServerCustomServerSettings(Configuration config)
+    {
+        boolean useCustomServer = config.getBoolean("useCustomServer", "server", false, "when true, joining clients use hostCustomServerSkin and hostCustomServerCape instead of their own client settings");
+        String hostCustomServerSkin = config.getString("hostCustomServerSkin", "server", "", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+        String hostCustomServerCape = config.getString("hostCustomServerCape", "server", "", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+        return new CustomServerSettings(useCustomServer, hostCustomServerSkin, hostCustomServerCape);
+    }
+
+    private static void refreshCustomServerProviders()
+    {
+        CustomServerSettings effective = customServerSettings.getEffective();
+        if (customServerSkinProvider != null)
+            customServerSkinProvider.setHost(effective.isEnabled() ? effective.getSkinHost() : "");
+        if (customServerCapeProvider != null)
+            customServerCapeProvider.setHost(effective.isEnabled() ? effective.getCapeHost() : "");
+        SkinProviderAPI.SKIN.invalidateCache();
+        SkinProviderAPI.CAPE.invalidateCache();
+        SkinLog.debug("customServer: source=%s enabled=%s skinHost=%s capeHost=%s", customServerSettings.hasServerOverride() ? "server" : "client", effective.isEnabled(), effective.getSkinHost(), effective.getCapeHost());
+    }
+
     @Mod.EventHandler
     public void init(FMLPreInitializationEvent event)
     {
@@ -132,18 +178,21 @@ public class ForgeSkinPort
             boolean useCrafatar = config.getBoolean("useCrafatar", "client", true, "");
             boolean useCustomServer = config.getBoolean("useCustomServer", "client", false, "");
             String hostCustomServer = config.getString("hostCustomServer", "client", "http://example.com", "/skins/(uuid|username) and /capes/(uuid|username) will be queried for respective resources");
-            boolean useCustomServer2 = config.getBoolean("useCustomServer2", "client", false, "");
-            String hostCustomServer2Skin = config.getString("hostCustomServer2Skin", "client", "http://example.com/skins/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
-            String hostCustomServer2Cape = config.getString("hostCustomServer2Cape", "client", "http://example.com/capes/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+            boolean useCustomServerTemplate = config.getBoolean("useCustomServer2", "client", false, "");
+            String hostCustomServerTemplateSkin = config.getString("hostCustomServer2Skin", "client", "http://example.com/skins/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+            String hostCustomServerTemplateCape = config.getString("hostCustomServer2Cape", "client", "http://example.com/capes/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+            serverCustomServerSettings = readServerCustomServerSettings(config);
             if (config.hasChanged())
                 config.save();
+
+            customServerSettings.setClient(new CustomServerSettings(useCustomServerTemplate, hostCustomServerTemplateSkin, hostCustomServerTemplateCape));
 
             SkinProviderAPI.SKIN.clearProviders();
             SkinProviderAPI.SKIN.registerProvider(new UserManagedSkinProvider(Paths.get(".", "cachedImages")).withFilter(LegacyConversion.createFilter()));
             if (useCustomServer)
                 SkinProviderAPI.SKIN.registerProvider(new CustomServerSkinProvider().setHost(hostCustomServer).withFilter(LegacyConversion.createFilter()));
-            if (useCustomServer2)
-                SkinProviderAPI.SKIN.registerProvider(new CustomServerSkinProvider2().setHost(hostCustomServer2Skin).withFilter(LegacyConversion.createFilter()));
+            customServerSkinProvider = new CustomServerSkinProvider2().withFilter(LegacyConversion.createFilter());
+            SkinProviderAPI.SKIN.registerProvider(customServerSkinProvider);
             if (useMojang)
                 SkinProviderAPI.SKIN.registerProvider(new MojangSkinProvider().withFilter(LegacyConversion.createFilter()));
             if (useCrafatar)
@@ -154,22 +203,31 @@ public class ForgeSkinPort
             SkinProviderAPI.CAPE.registerProvider(new UserManagedCapeProvider(Paths.get(".", "cachedImages")));
             if (useCustomServer)
                 SkinProviderAPI.CAPE.registerProvider(new CustomServerCapeProvider().setHost(hostCustomServer));
-            if (useCustomServer2)
-                SkinProviderAPI.CAPE.registerProvider(new CustomServerCapeProvider2().setHost(hostCustomServer2Cape));
+            customServerCapeProvider = new CustomServerCapeProvider2();
+            SkinProviderAPI.CAPE.registerProvider(customServerCapeProvider);
             if (useMojang)
                 SkinProviderAPI.CAPE.registerProvider(new MojangCapeProvider());
             if (useCrafatar)
                 SkinProviderAPI.CAPE.registerProvider(new CrafatarCapeProvider());
 
-            SkinLog.debug("providers: userManaged=on mojang=%s crafatar=%s customServer=%s customServer2=%s", useMojang, useCrafatar, useCustomServer, useCustomServer2);
+            refreshCustomServerProviders();
+            SkinLog.debug("providers: userManaged=on mojang=%s crafatar=%s customServer=%s customServerSettings=%s", useMojang, useCrafatar, useCustomServer, useCustomServerTemplate);
             // Loading the rest of the game takes long enough for the own skin to arrive meanwhile
             proxy.keepOwnSkinWarm();
+        }
+        else
+        {
+            Configuration config = new Configuration(event.getSuggestedConfigurationFile());
+            serverCustomServerSettings = readServerCustomServerSettings(config);
+            if (config.hasChanged())
+                config.save();
         }
 
         network.registerPacket(1, PacketGet0.class);
         network.registerPacket(2, PacketPut0.class);
         network.registerPacket(3, PacketGet1.class);
         network.registerPacket(4, PacketPut1.class);
+        network.registerPacket(5, PacketPut2.class);
 
         MinecraftForge.EVENT_BUS.register(proxy);
         FMLCommonHandler.instance().bus().register(proxy);

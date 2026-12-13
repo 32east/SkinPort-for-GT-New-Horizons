@@ -6,6 +6,7 @@ import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
 import cpw.mods.fml.relauncher.Side;
 import lain.mods.skinport.impl.forge.SkinCustomization;
 import lain.mods.skinport.impl.forge.network.packet.PacketGet0;
+import lain.mods.skinport.impl.forge.network.packet.PacketPut2;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 public class CommonProxy
@@ -31,7 +32,10 @@ public class CommonProxy
     public void handleEvent(PlayerLoggedInEvent event)
     {
         if (event.player instanceof EntityPlayerMP)
+        {
             ForgeSkinPort.network.sendTo(new PacketGet0(), (EntityPlayerMP) event.player);
+            ForgeSkinPort.network.sendTo(new PacketPut2(ForgeSkinPort.serverCustomServerSettings), (EntityPlayerMP) event.player);
+        }
     }
 
     @SubscribeEvent

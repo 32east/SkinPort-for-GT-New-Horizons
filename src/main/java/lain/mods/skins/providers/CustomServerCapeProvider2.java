@@ -15,7 +15,7 @@ public class CustomServerCapeProvider2 implements ISkinProvider
 {
 
     private Function<ByteBuffer, ByteBuffer> _filter;
-    private String _host;
+    private volatile String _host;
 
     @Override
     public ISkin getSkin(IPlayerProfile profile)

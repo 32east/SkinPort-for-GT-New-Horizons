@@ -193,6 +193,26 @@ final class MojangReference
         return UUID.fromString(s.replaceFirst("(\\p{XDigit}{8})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}+)", "$1-$2-$3-$4-$5"));
     }
 
+    static MojangReference custom(String name, UUID id, String model, BufferedImage skin, String skinUrl)
+    {
+        MojangReference ref = new MojangReference(name);
+        ref.id = id;
+        ref.model = model;
+        ref.skin = skin;
+        ref.skinUrl = skinUrl;
+        ref.done.countDown();
+        return ref;
+    }
+
+    static MojangReference missing(String name, UUID id)
+    {
+        MojangReference ref = new MojangReference(name);
+        ref.id = id;
+        ref.missing = true;
+        ref.done.countDown();
+        return ref;
+    }
+
     static UUID offlineId(String name)
     {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));

@@ -1,11 +1,19 @@
 package lain.mods.skinport.impl.forge.debug;
 
 import java.awt.image.BufferedImage;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.lang.reflect.Method;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +52,7 @@ import lain.mods.skinport.init.forge.ClientProxy;
 import lain.mods.skinport.init.forge.ForgeSkinPort;
 import lain.mods.skins.impl.LegacyConversion;
 import lain.mods.skins.impl.SkinData;
+import lain.mods.skins.providers.CustomServerSettings;
 import lain.mods.skins.impl.forge.CustomSkinTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
@@ -158,6 +167,15 @@ public class AutoTest
     private final MojangReference onlineRef;
     private final String unknownName;
     private final MojangReference unknownRef;
+    private final String customName;
+    private final BufferedImage customSkinImage;
+    private final MojangReference customRef;
+    private final MojangReference customMissingRef;
+
+    private CustomServerSettings savedCustomServerSettings;
+    private ServerSocket customSkinSocket;
+    private byte[] customSkinPng;
+    private String customSkinHost;
 
     /** The recording that is being filled, and whose player it follows. */
     private Recording recording;
@@ -197,6 +215,13 @@ public class AutoTest
             name.append("abcdefghijkmnpqrstuvwxyz23456789".charAt(random.nextInt(32)));
         unknownName = name.toString();
         unknownRef = MojangReference.start(unknownName, mc.getProxy());
+        StringBuilder custom = new StringBuilder("sp");
+        while (custom.length() < 11)
+            custom.append("abcdefghijkmnpqrstuvwxyz23456789".charAt(random.nextInt(32)));
+        customName = custom.toString();
+        customSkinImage = makeCustomSkin();
+        customRef = MojangReference.custom(customName, MojangReference.offlineId(customName), "default", customSkinImage, "custom-server");
+        customMissingRef = MojangReference.missing(customName, MojangReference.offlineId(customName));
         buildSteps();
     }
 
@@ -550,6 +575,33 @@ public class AutoTest
         otherPlayer("online-mode player " + ONLINE_NAME, onlineRef, onlineRef::onlineProfile);
         otherPlayer("player without an account", unknownRef, () -> new GameProfile(MojangReference.offlineId(unknownName), unknownName));
 
+        step("server custom: prepare", 2, () -> {
+            savedCustomServerSettings = ForgeSkinPort.customServerSettings.getClient();
+            ForgeSkinPort.clearServerCustomServerSettings();
+            ForgeSkinPort.applyClientCustomServerSettings(CustomServerSettings.DISABLED);
+            startCustomSkinServer();
+            check(customSkinSocket != null && !customSkinSocket.isClosed(), "server custom: the local skin server is up", String.valueOf(customSkinHost));
+            check(CustomServerSettings.DISABLED.equals(ForgeSkinPort.customServerSettings.getEffective()), "server custom: the client starts without a custom provider", String.valueOf(ForgeSkinPort.customServerSettings.getEffective()));
+        });
+        otherPlayer("server custom off: player " + customName, customMissingRef, () -> new GameProfile(MojangReference.offlineId(customName), customName));
+        step("server custom: apply server settings", 2, () -> {
+            ForgeSkinPort.applyServerCustomServerSettings(new CustomServerSettings(true, customSkinHost, ""));
+            check(ForgeSkinPort.customServerSettings.hasServerOverride(), "server custom: the server settings take effect on the client", "");
+            check(customSkinHost != null && customSkinHost.equals(ForgeSkinPort.customServerSettings.getEffective().getSkinHost()), "server custom: the effective host is the server's", String.valueOf(ForgeSkinPort.customServerSettings.getEffective()));
+        });
+        otherPlayer("server custom player " + customName, customRef, () -> new GameProfile(MojangReference.offlineId(customName), customName));
+        step("server custom: clear server settings", 2, () -> {
+            ForgeSkinPort.clearServerCustomServerSettings();
+            check(!ForgeSkinPort.customServerSettings.hasServerOverride(), "server custom: clearing drops the server override", "");
+            check(CustomServerSettings.DISABLED.equals(ForgeSkinPort.customServerSettings.getEffective()), "server custom: the client settings apply again", String.valueOf(ForgeSkinPort.customServerSettings.getEffective()));
+        });
+        otherPlayer("server custom cleared: player " + customName, customMissingRef, () -> new GameProfile(MojangReference.offlineId(customName), customName));
+        step("server custom: restore", 2, () -> {
+            ForgeSkinPort.applyClientCustomServerSettings(savedCustomServerSettings);
+            stopCustomSkinServer();
+            check(savedCustomServerSettings == null || savedCustomServerSettings.equals(ForgeSkinPort.customServerSettings.getEffective()), "server custom: the saved client settings are back", String.valueOf(ForgeSkinPort.customServerSettings.getEffective()));
+        });
+
         if (REJOIN)
         {
             step("leave the world", 2, () -> {
@@ -616,6 +668,115 @@ public class AutoTest
             mc.theWorld.removeEntityFromWorld(DUMMY_ID);
             dummy = null;
         });
+    }
+
+    private static BufferedImage makeCustomSkin()
+    {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 64; y++)
+        {
+            for (int x = 0; x < 64; x++)
+            {
+                int color;
+                if (y < 16)
+                    color = 0xFFFF00FF;
+                else if (y < 32)
+                    color = 0xFF00FF00;
+                else if (y < 48)
+                    color = 0xFF0000FF;
+                else
+                    color = 0xFFFFFF00;
+                image.setRGB(x, y, color);
+            }
+        }
+        return image;
+    }
+
+    private void startCustomSkinServer()
+    {
+        try
+        {
+            ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+            if (!ImageIO.write(customSkinImage, "png", encoded))
+                throw new IOException("no PNG writer");
+            customSkinPng = encoded.toByteArray();
+            customSkinSocket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            Thread thread = new Thread(() -> {
+                while (!customSkinSocket.isClosed())
+                {
+                    try
+                    {
+                        Socket socket = customSkinSocket.accept();
+                        Thread responder = new Thread(() -> serveCustomSkin(socket));
+                        responder.setDaemon(true);
+                        responder.start();
+                    }
+                    catch (IOException e)
+                    {
+                        if (!customSkinSocket.isClosed())
+                            LOGGER.warn("[autotest] custom skin server accept failed", e);
+                    }
+                }
+            }, "SkinPort autotest custom skin server");
+            thread.setDaemon(true);
+            thread.start();
+            customSkinHost = "http://127.0.0.1:" + customSkinSocket.getLocalPort() + "/skins/%name%.png";
+            note("server custom: serving the custom skin at " + customSkinHost);
+        }
+        catch (IOException e)
+        {
+            check(false, "server custom: the local skin server starts", e.toString());
+        }
+    }
+
+    private void serveCustomSkin(Socket socket)
+    {
+        try
+        {
+            BufferedReader request = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            String line = request.readLine();
+            BufferedOutputStream out = new BufferedOutputStream(socket.getOutputStream());
+            if (line == null || !line.startsWith("GET "))
+            {
+                out.write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            else
+            {
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + customSkinPng.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                out.write(customSkinPng);
+            }
+            out.flush();
+        }
+        catch (IOException e)
+        {
+            LOGGER.warn("[autotest] custom skin server failed to answer", e);
+        }
+        finally
+        {
+            try
+            {
+                socket.close();
+            }
+            catch (IOException ignored)
+            {
+            }
+        }
+    }
+
+    private void stopCustomSkinServer()
+    {
+        if (customSkinSocket != null)
+        {
+            try
+            {
+                customSkinSocket.close();
+            }
+            catch (IOException e)
+            {
+                LOGGER.warn("[autotest] custom skin server could not be stopped", e);
+            }
+            customSkinSocket = null;
+        }
     }
 
     private void setUpWorld()
@@ -1098,6 +1259,12 @@ public class AutoTest
 
     private void finish()
     {
+        if (savedCustomServerSettings != null)
+        {
+            ForgeSkinPort.clearServerCustomServerSettings();
+            ForgeSkinPort.applyClientCustomServerSettings(savedCustomServerSettings);
+        }
+        stopCustomSkinServer();
         String summary = "RESULT passed=" + passed + " failed=" + failed;
         LOGGER.info("[autotest] " + summary);
         writeReport(summary);
