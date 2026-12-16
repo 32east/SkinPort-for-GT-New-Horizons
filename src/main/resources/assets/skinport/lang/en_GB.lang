@@ -7,3 +7,6 @@ options.modelPart.right_pants_leg=Right Trousers Leg
 options.modelPart.right_sleeve=Right Sleeve
 options.skinCustomisation=Skin Customisation...
 options.skinCustomisation.title=Skin Customisation
+options.extrudedLayers=Solid layers
+key.skinport.customize=Skin Customisation...
+key.categories.skinport=SkinPort

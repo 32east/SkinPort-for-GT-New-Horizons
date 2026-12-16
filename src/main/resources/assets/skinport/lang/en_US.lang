@@ -1,5 +1,8 @@
 options.skinCustomisation=Skin Customization...
 options.skinCustomisation.title=Skin Customization
+options.extrudedLayers=Solid layers
+key.skinport.customize=Skin Customization...
+key.categories.skinport=SkinPort
 options.modelPart.cape=Cape
 options.modelPart.hat=Hat
 options.modelPart.jacket=Jacket

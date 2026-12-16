@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import lain.mods.skinport.impl.forge.GlCompat;
 import lain.mods.skinport.impl.forge.SkinCustomization;
 import lain.mods.skinport.impl.forge.SpecialRenderer;
 import lain.mods.skinport.impl.forge.network.packet.PacketGet1;
@@ -17,6 +18,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import noppes.mpm.client.RenderEvent;
 import noppes.mpm.client.RenderMPM;
 import noppes.mpm.client.model.ModelMPM;
+import org.lwjgl.opengl.GL11;
 
 @SideOnly(Side.CLIENT)
 public class SkinPortRenderPlayer_MPM extends RenderMPM implements SpecialRenderer
@@ -165,7 +167,12 @@ public class SkinPortRenderPlayer_MPM extends RenderMPM implements SpecialRender
             modelPlayer.bipedCloak.showModel = SkinCustomization.contains(flags, SkinCustomization.cape);
 
         modelPlayer.isRiding = modelPlayer.isSneak = false;
+        boolean cullWasEnabled = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        if (cullWasEnabled)
+            GlCompat.disable(GL11.GL_CULL_FACE);
         super.renderFirstPersonArm(player);
+        if (cullWasEnabled)
+            GlCompat.enable(GL11.GL_CULL_FACE);
 
         modelPlayer.bipedHeadwear.showModel = smHeadwear;
         modelPlayer.bipedLeftLegwear.showModel = smLeftLegwear;

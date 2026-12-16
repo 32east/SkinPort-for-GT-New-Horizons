@@ -19,6 +19,7 @@ import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import lain.mods.skinport.impl.forge.ExtrudedSkinLayers;
 import lain.mods.skinport.impl.forge.SkinCustomization;
 import lain.mods.skinport.impl.forge.SkinPortGuiCustomizeSkin;
 import lain.mods.skinport.impl.forge.SkinPortModelPlayer;
@@ -60,8 +62,10 @@ import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiOptions;
+import net.minecraft.client.gui.GuiPlayerInfo;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.model.ModelBiped;
+import net.minecraft.client.model.ModelRenderer;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.ThreadDownloadImageData;
 import net.minecraft.client.renderer.entity.Render;
@@ -553,6 +557,7 @@ public class AutoTest
         });
 
         probe("skin layers", 2, this::probeLayers);
+        probe("extruded layers", 2, this::probeExtrudedLayers);
         step("customisation screen", 2, this::testCustomizeScreen);
         step("customisation screen closed", 5, () -> check(mc.currentScreen == null, "the options screen closes", String.valueOf(mc.currentScreen)));
 
@@ -570,6 +575,26 @@ public class AutoTest
                     after.save(file("sp-after-reload.png"));
             });
         }
+
+        step("tab warm: put " + OFFLINE_NAME + " in the player list", 2, () -> {
+            mc.thePlayer.sendQueue.playerInfoList.add(new GuiPlayerInfo(OFFLINE_NAME));
+        });
+        stepUntil("tab warm: face image", 1, () -> {
+        }, () -> ClientProxy.downloadedImage(AbstractClientPlayer.getLocationSkin(OFFLINE_NAME)) != null, 20 * 20);
+        probe("tab warm", 1, pt -> {
+            ResourceLocation location = AbstractClientPlayer.getLocationSkin(OFFLINE_NAME);
+            ITextureObject texture = mc.getTextureManager().getTexture(location);
+            check(texture instanceof ThreadDownloadImageData, "tab warm: the tab's face texture is the legacy one", String.valueOf(texture == null ? null : texture.getClass().getSimpleName()));
+            BufferedImage image = ClientProxy.downloadedImage(location);
+            check(image != null, "tab warm: the face image is ready before the tab is drawn", "");
+            if (image != null)
+            {
+                check(!sameFace(image, resource("/DefaultSteve.png")), "tab warm: the face is not the default Steve", "");
+                if (offlineRef.skin != null)
+                    check(sameFace(image, offlineRef.skin), "tab warm: the face is " + OFFLINE_NAME + "'s", "");
+            }
+            mc.thePlayer.sendQueue.playerInfoList.removeIf(info -> OFFLINE_NAME.equals(info.name));
+        });
 
         otherPlayer("offline-mode player " + OFFLINE_NAME, offlineRef, () -> new GameProfile(MojangReference.offlineId(OFFLINE_NAME), OFFLINE_NAME));
         otherPlayer("online-mode player " + ONLINE_NAME, onlineRef, onlineRef::onlineProfile);
@@ -1031,6 +1056,17 @@ public class AutoTest
         return image.span(y, 0, PlayerShot.WIDTH / 2) / PlayerShot.PX;
     }
 
+    private static boolean sameFace(BufferedImage a, BufferedImage b)
+    {
+        if (a == null || b == null)
+            return false;
+        for (int y = 8; y < 16; y++)
+            for (int x = 8; x < 16; x++)
+                if ((a.getRGB(x, y) & 0xFFFFFF) != (b.getRGB(x, y) & 0xFFFFFF))
+                    return false;
+        return true;
+    }
+
     /** A default skin as the default provider uploads it: the file as it is, no conversion. */
     private static BufferedImage resource(String path)
     {
@@ -1081,6 +1117,86 @@ public class AutoTest
         {
             SkinCustomization.ClientFlags = base;
         }
+    }
+
+    private void probeExtrudedLayers(float pt)
+    {
+        boolean savedEnabled = ExtrudedSkinLayers.isEnabled();
+        float savedThickness = ExtrudedSkinLayers.getThickness();
+        float savedDistance = ExtrudedSkinLayers.getDistance();
+        EnumMap<SkinCustomization, Boolean> savedParts = new EnumMap<>(SkinCustomization.class);
+        for (SkinCustomization part : SkinCustomization.values())
+            savedParts.put(part, ExtrudedSkinLayers.isPartEnabled(part));
+        try
+        {
+            ExtrudedSkinLayers.configure(true, savedThickness, 64.0F, true, true, true, true, true, true);
+            BufferedImage image = ClientProxy.resolvedSkinImage(mc.thePlayer);
+            check(image != null, "extruded layers: the own skin image resolves", "");
+            if (image == null)
+                return;
+            Render render = RenderManager.instance.getEntityRenderObject(mc.thePlayer);
+            check(render instanceof SkinPortRenderPlayer, "extruded layers: the own player uses SkinPort's renderer", String.valueOf(render));
+            if (!(render instanceof SkinPortRenderPlayer))
+                return;
+            SkinPortModelPlayer model = ((SkinPortRenderPlayer) render).modelPlayer;
+            boolean hatOpaque = checkExtrudedPart(image, model, SkinCustomization.hat, model.bipedHeadwear, 0.5F);
+            checkExtrudedPart(image, model, SkinCustomization.jacket, model.bipedBodyWear, 0.25F);
+            checkExtrudedPart(image, model, SkinCustomization.left_sleeve, model.bipedLeftArmwear, 0.25F);
+            checkExtrudedPart(image, model, SkinCustomization.right_sleeve, model.bipedRightArmwear, 0.25F);
+            checkExtrudedPart(image, model, SkinCustomization.left_pants_leg, model.bipedLeftLegwear, 0.25F);
+            checkExtrudedPart(image, model, SkinCustomization.right_pants_leg, model.bipedRightLegwear, 0.25F);
+            ShotImage on = shot.take(mc.thePlayer);
+            ExtrudedSkinLayers.configure(false, savedThickness, 64.0F, true, true, true, true, true, true);
+            ShotImage off = shot.take(mc.thePlayer);
+            ExtrudedSkinLayers.configure(true, savedThickness, 64.0F, true, true, true, true, true, true);
+            ShotImage onAgain = shot.take(mc.thePlayer);
+            if (hatOpaque)
+                check(!on.equals(off), "extruded layers: the solid hat draws differently from the floating box", String.format("%.2f%% of the player changed", 100 * ShotImage.mismatch(on, off, 0)));
+            else
+                note("extruded layers: the hat comparison is skipped, the own skin has no hat pixels");
+            check(on.equals(onAgain), "extruded layers: re-enabling reproduces the same picture", String.format("%.2f%% of the player changed", 100 * ShotImage.mismatch(on, onAgain, 0)));
+        }
+        finally
+        {
+            ExtrudedSkinLayers.configure(savedEnabled, savedThickness, savedDistance, savedParts.get(SkinCustomization.hat), savedParts.get(SkinCustomization.jacket), savedParts.get(SkinCustomization.left_sleeve), savedParts.get(SkinCustomization.right_sleeve), savedParts.get(SkinCustomization.left_pants_leg), savedParts.get(SkinCustomization.right_pants_leg));
+        }
+    }
+
+    private boolean checkExtrudedPart(BufferedImage image, SkinPortModelPlayer model, SkinCustomization part, ModelRenderer renderer, float baseInset)
+    {
+        float[][] faces = ExtrudedSkinLayers.extractFaces(renderer, baseInset);
+        boolean opaque = hasOpaquePixels(image, faces);
+        ExtrudedSkinLayers.MeshEntry entry = ExtrudedSkinLayers.getOrBuild(image, renderer, part, model.smallArms, baseInset);
+        check(entry != null && entry.empty == !opaque, "extruded layers: the " + part + " mesh matches its pixels", entry == null ? "no mesh" : "empty=" + entry.empty + ", displayList=" + entry.displayList);
+        return opaque;
+    }
+
+    private static boolean hasOpaquePixels(BufferedImage image, float[][] faces)
+    {
+        if (faces == null)
+            return false;
+        int width = image.getWidth();
+        int height = image.getHeight();
+        for (float[] face : faces)
+        {
+            int columns = Math.round(Math.abs(face[8] - face[3]) * width);
+            int rows = Math.round(Math.abs(face[19] - face[4]) * height);
+            for (int y = 0; y < rows; y++)
+            {
+                for (int x = 0; x < columns; x++)
+                {
+                    float column = (x + 0.5F) / columns;
+                    float row = (y + 0.5F) / rows;
+                    float u = face[3] + (face[8] - face[3]) * column + (face[18] - face[3]) * row;
+                    float v = face[4] + (face[9] - face[4]) * column + (face[19] - face[4]) * row;
+                    int pixelX = Math.min(width - 1, Math.max(0, (int) (u * width)));
+                    int pixelY = Math.min(height - 1, Math.max(0, (int) (v * height)));
+                    if ((image.getRGB(pixelX, pixelY) >>> 24) != 0)
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Whether the front or back face of a layer has any pixel the alpha test lets through. */
@@ -1166,8 +1282,23 @@ public class AutoTest
         check(saved != null && saved.contains("clientFlags:" + SkinCustomization.ClientFlags), "the change is written to options_skinport.txt", saved);
         click(custom, hat);
         check(SkinCustomization.ClientFlags == before, "clicking it again brings the hat back", "flags " + SkinCustomization.ClientFlags);
+        GuiButton extruded = button(custom, 201);
+        check(extruded != null, "the skin customisation screen has the solid layers button", "");
+        if (extruded != null)
+        {
+            boolean beforeExtruded = ExtrudedSkinLayers.isEnabled();
+            click(custom, extruded);
+            check(ExtrudedSkinLayers.isEnabled() == !beforeExtruded, "clicking Solid layers switches the layer style", "enabled=" + ExtrudedSkinLayers.isEnabled());
+            String savedExtruded = readFile(options);
+            check(savedExtruded != null && savedExtruded.contains("extrudedLayers:" + (!beforeExtruded ? 1 : 0)), "the solid layers choice is written to options_skinport.txt", savedExtruded);
+            click(custom, extruded);
+            check(ExtrudedSkinLayers.isEnabled() == beforeExtruded, "clicking Solid layers again brings the choice back", "enabled=" + ExtrudedSkinLayers.isEnabled());
+        }
         click(custom, button(custom, 200));
         check(mc.currentScreen == screen, "Done goes back to the options screen", String.valueOf(mc.currentScreen));
+        mc.displayGuiScreen(null);
+        ClientProxy.openCustomizeScreen();
+        check(mc.currentScreen instanceof SkinPortGuiCustomizeSkin, "the skin customisation screen also opens without the options button", String.valueOf(mc.currentScreen));
         mc.displayGuiScreen(null);
     }
 

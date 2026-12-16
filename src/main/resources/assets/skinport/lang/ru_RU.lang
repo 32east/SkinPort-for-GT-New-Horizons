@@ -7,3 +7,6 @@ options.modelPart.right_pants_leg=Правая нога
 options.modelPart.right_sleeve=Правая рука
 options.skinCustomisation=Настройки скина...
 options.skinCustomisation.title=Настройки скина
+options.extrudedLayers=Объёмные слои
+key.skinport.customize=Настройки скина...
+key.categories.skinport=SkinPort

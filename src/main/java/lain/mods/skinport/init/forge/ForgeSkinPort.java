@@ -11,6 +11,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.SidedProxy;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import lain.mods.skinport.impl.forge.ExtrudedSkinLayers;
 import lain.mods.skinport.impl.forge.SkinCustomization;
 import lain.mods.skinport.impl.forge.network.NetworkManager;
 import lain.mods.skinport.impl.forge.network.packet.PacketGet0;
@@ -91,6 +92,9 @@ public class ForgeSkinPort
     private static CustomServerSkinProvider2 customServerSkinProvider;
     private static CustomServerCapeProvider2 customServerCapeProvider;
 
+    public static volatile boolean extrudedLayers;
+    private static Boolean extrudedLayersSaved;
+
     public static void loadOptions()
     {
         try
@@ -102,6 +106,11 @@ public class ForgeSkinPort
                     continue;
                 if ("clientFlags".equals(as[0]))
                     SkinCustomization.ClientFlags = Integer.parseInt(as[1]);
+                if ("extrudedLayers".equals(as[0]))
+                {
+                    extrudedLayersSaved = Integer.parseInt(as[1]) != 0;
+                    extrudedLayers = extrudedLayersSaved;
+                }
             }
         }
         catch (FileNotFoundException | NumberFormatException e)
@@ -118,12 +127,24 @@ public class ForgeSkinPort
     {
         try
         {
-            FileUtils.write(Paths.get(".", "options_skinport.txt").toFile(), String.format("clientFlags:%d", SkinCustomization.ClientFlags), StandardCharsets.UTF_8);
+            String content = String.format("clientFlags:%d", SkinCustomization.ClientFlags);
+            if (extrudedLayersSaved != null)
+                content += String.format("%nextrudedLayers:%d", extrudedLayersSaved ? 1 : 0);
+            FileUtils.write(Paths.get(".", "options_skinport.txt").toFile(), content, StandardCharsets.UTF_8);
         }
         catch (IOException e)
         {
             System.err.println(String.format("Error saving options: %s", e.getMessage()));
         }
+    }
+
+    public static void toggleExtrudedLayers()
+    {
+        extrudedLayers = !extrudedLayers;
+        extrudedLayersSaved = extrudedLayers;
+        ExtrudedSkinLayers.setEnabled(extrudedLayers);
+        saveOptions();
+        SkinLog.debug("extruded layers toggled in the GUI: %s", extrudedLayers);
     }
 
     public static void applyClientCustomServerSettings(CustomServerSettings settings)
@@ -181,10 +202,22 @@ public class ForgeSkinPort
             boolean useCustomServerTemplate = config.getBoolean("useCustomServer2", "client", false, "");
             String hostCustomServerTemplateSkin = config.getString("hostCustomServer2Skin", "client", "http://example.com/skins/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
             String hostCustomServerTemplateCape = config.getString("hostCustomServer2Cape", "client", "http://example.com/capes/%auto%", "%name% will be replaced by username, %uuid% will be replaced by uuid, %auto% will be replaced by username or uuid accordingly");
+            boolean configuredExtrudedLayers = config.getBoolean("extrudedLayers", "client", false, "render outer skin layers as solid shells on the base skin instead of floating boxes");
+            float extrudedLayerThickness = config.getFloat("extrudedLayerThickness", "client", ExtrudedSkinLayers.DEFAULT_THICKNESS, 0.05F, 1.0F, "thickness of an extruded layer in model pixels");
+            float extrudedLayerDistance = config.getFloat("extrudedLayerDistance", "client", 12.0F, 1.0F, 64.0F, "maximum distance in blocks at which layers are extruded; farther players use flat boxes");
+            boolean extrudedHat = config.getBoolean("extrudedHat", "client", true, "extrude the hat layer");
+            boolean extrudedJacket = config.getBoolean("extrudedJacket", "client", true, "extrude the jacket layer");
+            boolean extrudedLeftSleeve = config.getBoolean("extrudedLeftSleeve", "client", true, "extrude the left sleeve layer");
+            boolean extrudedRightSleeve = config.getBoolean("extrudedRightSleeve", "client", true, "extrude the right sleeve layer");
+            boolean extrudedLeftTrouser = config.getBoolean("extrudedLeftTrouser", "client", true, "extrude the left trouser layer");
+            boolean extrudedRightTrouser = config.getBoolean("extrudedRightTrouser", "client", true, "extrude the right trouser layer");
             serverCustomServerSettings = readServerCustomServerSettings(config);
             if (config.hasChanged())
                 config.save();
 
+            if (extrudedLayersSaved == null)
+                extrudedLayers = configuredExtrudedLayers;
+            ExtrudedSkinLayers.configure(extrudedLayers, extrudedLayerThickness, extrudedLayerDistance, extrudedHat, extrudedJacket, extrudedLeftSleeve, extrudedRightSleeve, extrudedLeftTrouser, extrudedRightTrouser);
             customServerSettings.setClient(new CustomServerSettings(useCustomServerTemplate, hostCustomServerTemplateSkin, hostCustomServerTemplateCape));
 
             SkinProviderAPI.SKIN.clearProviders();
@@ -233,6 +266,7 @@ public class ForgeSkinPort
         FMLCommonHandler.instance().bus().register(proxy);
         proxy.registerReloadListener();
         proxy.registerAutoTest();
+        proxy.registerKeyBinds();
     }
 
 }

@@ -34,6 +34,7 @@ public class CustomSkinTexture extends AbstractTexture implements ISkinTexture
 
     private final ResourceLocation _location;
     private volatile ByteBuffer _data;
+    private volatile BufferedImage _image;
 
     public CustomSkinTexture(ResourceLocation location, ByteBuffer data)
     {
@@ -54,11 +55,21 @@ public class CustomSkinTexture extends AbstractTexture implements ISkinTexture
         return _location;
     }
 
+    public BufferedImage getImage()
+    {
+        BufferedImage image = _image;
+        if (image == null)
+        {
+            image = loadImage(_data);
+            _image = image;
+        }
+        return image;
+    }
+
     @Override
     public void loadTexture(IResourceManager resMan) throws IOException
     {
-        ByteBuffer buf = _data;
-        BufferedImage image = loadImage(buf);
+        BufferedImage image = getImage();
         if (image == null)
         {
             // Keep the already-uploaded GPU texture. Deleting it here (the old

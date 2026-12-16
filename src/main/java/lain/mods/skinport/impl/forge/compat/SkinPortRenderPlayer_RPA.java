@@ -3,6 +3,7 @@ package lain.mods.skinport.impl.forge.compat;
 import java.util.Optional;
 import java.util.UUID;
 import cpw.mods.fml.relauncher.Side;
+import lain.mods.skinport.impl.forge.GlCompat;
 import lain.mods.skinport.impl.forge.SkinCustomization;
 import lain.mods.skinport.impl.forge.SkinPortModelArmor;
 import lain.mods.skinport.impl.forge.network.packet.PacketGet1;
@@ -15,6 +16,7 @@ import net.minecraft.client.model.ModelBiped;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.entity.player.EntityPlayer;
+import org.lwjgl.opengl.GL11;
 
 public class SkinPortRenderPlayer_RPA extends RenderPlayer
 {
@@ -156,7 +158,12 @@ public class SkinPortRenderPlayer_RPA extends RenderPlayer
             modelPlayer.bipedCloak.showModel = SkinCustomization.contains(flags, SkinCustomization.cape);
 
         modelPlayer.isRiding = modelPlayer.isSneak = false;
+        boolean cullWasEnabled = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        if (cullWasEnabled)
+            GlCompat.disable(GL11.GL_CULL_FACE);
         super.renderFirstPersonArm(player);
+        if (cullWasEnabled)
+            GlCompat.enable(GL11.GL_CULL_FACE);
 
         modelPlayer.bipedHeadwear.showModel = smHeadwear;
         modelPlayer.bipedLeftLegwear.showModel = smLeftLegwear;

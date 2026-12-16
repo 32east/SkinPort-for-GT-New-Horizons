@@ -3,6 +3,7 @@ package lain.mods.skinport.init.forge;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -35,10 +36,14 @@ import lain.mods.skins.impl.SkinLog;
 import lain.mods.skins.impl.forge.CustomSkinTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.gui.GuiPlayerInfo;
+import net.minecraft.client.settings.KeyBinding;
+import org.lwjgl.input.Keyboard;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.model.ModelBiped;
 import net.minecraft.client.model.ModelSkeletonHead;
+import net.minecraft.client.renderer.ImageBufferDownload;
 import net.minecraft.client.renderer.ThreadDownloadImageData;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -89,9 +94,13 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
     private static boolean reloadListenerRegistered;
     /** The local player as the session describes them; see {@link #keepOwnSkinWarm()}. */
     private static GameProfile ownProfile;
+    /** The tab list players SkinPort has started on, by name, and the profile each one is warmed with. */
+    private static final Map<String, GameProfile> tabProfiles = new HashMap<>();
+    private static final int TAB_WARM_BUDGET = 4;
     private static volatile long frameCounter;
     private static Field downloadedImageField;
     private static boolean downloadedImageFieldResolved;
+    private static KeyBinding customizeKey;
 
     public static ResourceLocation bindTexture(GameProfile profile, ResourceLocation result)
     {
@@ -228,6 +237,18 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
         return state == null ? null : state.source;
     }
 
+    public static BufferedImage resolvedSkinImage(AbstractClientPlayer player)
+    {
+        SkinState state = resolve(player);
+        if (state == null || state.vanilla || !(state.source instanceof ISkin))
+            return null;
+        ISkin skin = (ISkin) state.source;
+        ByteBuffer data = skin.getData();
+        if (data == null)
+            return null;
+        return getOrCreateTexture(data, skin).getImage();
+    }
+
     private static ISkin resolveSkin(ISkin skin)
     {
         if (skin instanceof SkinBundle)
@@ -287,6 +308,25 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
                 SkinLog.warn("no BufferedImage field on ThreadDownloadImageData - cannot tell a downloading skin from a finished one");
         }
         return downloadedImageField;
+    }
+
+    /** For the autotest: the image a vanilla download texture will draw, or null when it has none yet. */
+    public static BufferedImage downloadedImage(ResourceLocation location)
+    {
+        ITextureObject texture = FMLClientHandler.instance().getClient().getTextureManager().getTexture(location);
+        if (!(texture instanceof ThreadDownloadImageData))
+            return null;
+        Field field = downloadedImageField();
+        if (field == null)
+            return null;
+        try
+        {
+            return (BufferedImage) field.get(texture);
+        }
+        catch (Throwable t)
+        {
+            return null;
+        }
     }
 
     private static String normalizeType(String type, String fallback)
@@ -467,11 +507,89 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
         SkinProviderAPI.CAPE.getSkin(PlayerProfile.wrapGameProfile(ownProfile));
     }
 
+    /**
+     * Starts on the skins of the players in the tab list that have no entity in the world yet:
+     * the tab draws their faces from the player-info list, and without this the first frames
+     * after a join show the default skin until a draw asks for the real one. Bounded per tick,
+     * and every player keeps one profile for the session so the provider caches see the same
+     * key instead of a fresh lookup every tick.
+     */
+    private static void warmTabList(World world)
+    {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.sendQueue == null)
+            return;
+        List<GuiPlayerInfo> players = mc.thePlayer.sendQueue.playerInfoList;
+        int budget = TAB_WARM_BUDGET;
+        for (GuiPlayerInfo info : players)
+        {
+            String name = info.name;
+            if (name == null || name.isEmpty() || world.getPlayerEntityByName(name) != null)
+                continue;
+            GameProfile profile = tabProfiles.get(name);
+            if (profile == null)
+            {
+                if (budget <= 0)
+                    continue;
+                budget--;
+                profile = new GameProfile(offlineId(name), name);
+                tabProfiles.put(name, profile);
+            }
+            installTabFace(name, SkinProviderAPI.SKIN.getSkin(PlayerProfile.wrapGameProfile(profile)));
+        }
+    }
+
+    /**
+     * The tab list draws a player's face from "skins/&lt;name&gt;" while nothing better is known
+     * about them, and that texture is a download from the retired skins.minecraft.net that never
+     * finishes. Once SkinPort has the real skin, put it there so the face is drawn from it.
+     */
+    private static void installTabFace(String name, ISkin bundle)
+    {
+        ISkin skin = resolveSkin(bundle);
+        if (skin == null || skin.isFallback() || !skin.isDataReady())
+            return;
+        ByteBuffer data = skin.getData();
+        if (data == null)
+            return;
+        BufferedImage image = getOrCreateTexture(data, skin).getImage();
+        if (image == null)
+            return;
+        ResourceLocation location = AbstractClientPlayer.getLocationSkin(name);
+        ITextureObject texture = Minecraft.getMinecraft().getTextureManager().getTexture(location);
+        if (texture == null)
+            texture = AbstractClientPlayer.getDownloadImageSkin(location, name);
+        if (texture instanceof ThreadDownloadImageData)
+            ((ThreadDownloadImageData) texture).setBufferedImage(new ImageBufferDownload().parseUserSkin(image));
+    }
+
+    private static UUID offlineId(String name)
+    {
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
     @Override
     public void verifyCompatibility()
     {
         if (Loader.isModLoaded("simpleskinbackport"))
             throw new SkinPortConflictException();
+    }
+
+    @Override
+    public void registerKeyBinds()
+    {
+        if (customizeKey == null)
+        {
+            customizeKey = new KeyBinding("key.skinport.customize", Keyboard.KEY_NONE, "key.categories.skinport");
+            ClientRegistry.registerKeyBinding(customizeKey);
+        }
+    }
+
+    public static void openCustomizeScreen()
+    {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.thePlayer != null)
+            mc.displayGuiScreen(new SkinPortGuiCustomizeSkin(mc.currentScreen));
     }
 
     @Override
@@ -516,6 +634,8 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
             frameCounter++;
             registerReloadListener();
             keepOwnSkinWarm();
+            if (customizeKey != null && customizeKey.isPressed() && Minecraft.getMinecraft().currentScreen == null)
+                openCustomizeScreen();
             World world = Minecraft.getMinecraft().theWorld;
             if (world != null)
             {
@@ -525,6 +645,7 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
                     SkinProviderAPI.SKIN.getSkin(PlayerProfile.wrapGameProfile(player.getGameProfile()));
                     SkinProviderAPI.CAPE.getSkin(PlayerProfile.wrapGameProfile(player.getGameProfile()));
                 }
+                warmTabList(world);
                 if (TileEntityRendererDispatcher.instance.getSpecialRendererByClass(TileEntitySkull.class).getClass() != TileEntitySkullRenderer.class) // Aggressively restore vanilla TileEntitySkullRenderer
                     ClientRegistry.bindTileEntitySpecialRenderer(TileEntitySkull.class, new TileEntitySkullRenderer());
             }
@@ -537,6 +658,7 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
         ForgeSkinPort.clearServerCustomServerSettings();
         SkinCustomization.Flags.clear(Side.CLIENT);
         states.clear();
+        tabProfiles.clear();
     }
 
 }

@@ -13,6 +13,16 @@ import net.minecraft.client.resources.I18n;
 public class SkinPortGuiCustomizeSkin extends GuiScreen
 {
 
+    class ButtonExtrudedLayers extends GuiButton
+    {
+
+        public ButtonExtrudedLayers(int arg0, int arg1, int arg2, int arg3, int arg4)
+        {
+            super(arg0, arg1, arg2, arg3, arg4, printExtrudedText());
+        }
+
+    }
+
     class ButtonPart extends GuiButton
     {
 
@@ -43,6 +53,11 @@ public class SkinPortGuiCustomizeSkin extends GuiScreen
         if (button.id == 200)
         {
             mc.displayGuiScreen(parent);
+        }
+        else if (button instanceof ButtonExtrudedLayers)
+        {
+            ForgeSkinPort.toggleExtrudedLayers();
+            button.displayString = printExtrudedText();
         }
         else if (button instanceof ButtonPart)
         {
@@ -78,9 +93,16 @@ public class SkinPortGuiCustomizeSkin extends GuiScreen
             buttonList.add(new ButtonPart(i, width / 2 - 155 + i % 2 * 160, height / 6 + 24 * (i >> 1), 150, 20, part));
             i++;
         }
+        buttonList.add(new ButtonExtrudedLayers(201, width / 2 - 155 + i % 2 * 160, height / 6 + 24 * (i >> 1), 150, 20));
+        i++;
         if (i % 2 == 1)
             i++;
         buttonList.add(new GuiButton(200, width / 2 - 100, height / 6 + 24 * (i >> 1), I18n.format("gui.done", new Object[0])));
+    }
+
+    private String printExtrudedText()
+    {
+        return I18n.format("options.extrudedLayers", new Object[0]) + ": " + (ForgeSkinPort.extrudedLayers ? I18n.format("options.on", new Object[0]) : I18n.format("options.off", new Object[0]));
     }
 
     private String printButtonText(SkinCustomization part)

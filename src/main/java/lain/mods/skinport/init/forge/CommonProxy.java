@@ -24,6 +24,10 @@ public class CommonProxy
     {
     }
 
+    public void registerKeyBinds()
+    {
+    }
+
     public void registerReloadListener()
     {
     }

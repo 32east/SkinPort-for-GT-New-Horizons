@@ -1,5 +1,6 @@
 package lain.mods.skinport.impl.forge;
 
+import java.awt.image.BufferedImage;
 import java.util.Optional;
 import java.util.UUID;
 import cpw.mods.fml.relauncher.Side;
@@ -49,6 +50,10 @@ public class SkinPortRenderPlayer extends RenderPlayer
         boolean smRightArmwear = modelPlayer.bipedRightArmwear.showModel;
         boolean smBodyWear = modelPlayer.bipedBodyWear.showModel;
         boolean smCloak = modelPlayer.bipedCloak.showModel;
+        BufferedImage savedLayerImage = modelPlayer.layerImage;
+        double savedLayerDistance = modelPlayer.layerDistance;
+        modelPlayer.layerImage = ClientProxy.resolvedSkinImage(p_76986_1_);
+        modelPlayer.layerDistance = distanceToCamera(p_76986_1_);
 
         int flags = getFlags(p_76986_1_);
         if (modelPlayer.bipedHeadwear.showModel)
@@ -70,6 +75,8 @@ public class SkinPortRenderPlayer extends RenderPlayer
         OpenGlHelper.glBlendFunc(770, 771, 1, 0);
         super.doRender(p_76986_1_, p_76986_2_, p_76986_4_, p_76986_6_, p_76986_8_, p_76986_9_);
         GlCompat.disable(GL11.GL_BLEND);
+        modelPlayer.layerImage = savedLayerImage;
+        modelPlayer.layerDistance = savedLayerDistance;
 
         modelPlayer.bipedHeadwear.showModel = smHeadwear;
         modelPlayer.bipedLeftLegwear.showModel = smLeftLegwear;
@@ -78,6 +85,14 @@ public class SkinPortRenderPlayer extends RenderPlayer
         modelPlayer.bipedRightArmwear.showModel = smRightArmwear;
         modelPlayer.bipedBodyWear.showModel = smBodyWear;
         modelPlayer.bipedCloak.showModel = smCloak;
+    }
+
+    private static double distanceToCamera(AbstractClientPlayer player)
+    {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.renderViewEntity == null || player == null)
+            return Double.MAX_VALUE;
+        return player.getDistanceToEntity(mc.renderViewEntity);
     }
 
     private int getFlags(EntityPlayer player)
@@ -105,6 +120,10 @@ public class SkinPortRenderPlayer extends RenderPlayer
         boolean smRightArmwear = modelPlayer.bipedRightArmwear.showModel;
         boolean smBodyWear = modelPlayer.bipedBodyWear.showModel;
         boolean smCloak = modelPlayer.bipedCloak.showModel;
+        BufferedImage savedLayerImage = modelPlayer.layerImage;
+        double savedLayerDistance = modelPlayer.layerDistance;
+        modelPlayer.layerImage = ClientProxy.resolvedSkinImage(p_77029_1_);
+        modelPlayer.layerDistance = distanceToCamera(p_77029_1_);
 
         int flags = getFlags(p_77029_1_);
         if (modelPlayer.bipedHeadwear.showModel)
@@ -123,6 +142,8 @@ public class SkinPortRenderPlayer extends RenderPlayer
             modelPlayer.bipedCloak.showModel = SkinCustomization.contains(flags, SkinCustomization.cape);
 
         super.renderEquippedItems(p_77029_1_, p_77029_2_);
+        modelPlayer.layerImage = savedLayerImage;
+        modelPlayer.layerDistance = savedLayerDistance;
 
         modelPlayer.bipedHeadwear.showModel = smHeadwear;
         modelPlayer.bipedLeftLegwear.showModel = smLeftLegwear;
@@ -143,6 +164,10 @@ public class SkinPortRenderPlayer extends RenderPlayer
         boolean smRightArmwear = modelPlayer.bipedRightArmwear.showModel;
         boolean smBodyWear = modelPlayer.bipedBodyWear.showModel;
         boolean smCloak = modelPlayer.bipedCloak.showModel;
+        BufferedImage savedLayerImage = modelPlayer.layerImage;
+        double savedLayerDistance = modelPlayer.layerDistance;
+        modelPlayer.layerImage = player instanceof AbstractClientPlayer ? ClientProxy.resolvedSkinImage((AbstractClientPlayer) player) : null;
+        modelPlayer.layerDistance = player instanceof AbstractClientPlayer ? distanceToCamera((AbstractClientPlayer) player) : Double.MAX_VALUE;
 
         int flags = getFlags(player);
         if (modelPlayer.bipedHeadwear.showModel)
@@ -163,8 +188,15 @@ public class SkinPortRenderPlayer extends RenderPlayer
         modelPlayer.isRiding = modelPlayer.isSneak = false;
         GlCompat.enable(GL11.GL_BLEND);
         OpenGlHelper.glBlendFunc(770, 771, 1, 0);
+        boolean cullWasEnabled = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        if (cullWasEnabled)
+            GlCompat.disable(GL11.GL_CULL_FACE);
         super.renderFirstPersonArm(player);
+        if (cullWasEnabled)
+            GlCompat.enable(GL11.GL_CULL_FACE);
         GlCompat.disable(GL11.GL_BLEND);
+        modelPlayer.layerImage = savedLayerImage;
+        modelPlayer.layerDistance = savedLayerDistance;
 
         modelPlayer.bipedHeadwear.showModel = smHeadwear;
         modelPlayer.bipedLeftLegwear.showModel = smLeftLegwear;

@@ -24,3 +24,11 @@ to the client on login, and they replace the client's own CustomServer2 settings
 that connection. When the server does not enable it, the client's settings apply
 unchanged; disconnecting restores them as well. Servers without SkinPort never override
 the client.
+
+Outer skin layers can be drawn either as solid shells sitting on the base skin or as the
+classic floating boxes. The choice is made with the "Solid layers" button on the skin
+customisation screen (saved per client), and defaults to the `extrudedLayers` client
+setting in `config/skinport.cfg`, which defaults to the classic floating boxes.
+Thickness, render distance and which parts are solid are configured there as well.
+In packs whose options screen replaces the vanilla one, the same screen opens with the
+SkinPort key binding (bind it under Controls).
