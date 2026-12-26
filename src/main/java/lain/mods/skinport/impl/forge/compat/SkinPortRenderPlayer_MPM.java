@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.ResourceLocation;
 import noppes.mpm.client.RenderEvent;
 import noppes.mpm.client.RenderMPM;
 import noppes.mpm.client.model.ModelMPM;
@@ -78,6 +79,15 @@ public class SkinPortRenderPlayer_MPM extends RenderMPM implements SpecialRender
         modelPlayer.bipedRightArmwear.showModel = smRightArmwear;
         modelPlayer.bipedBodyWear.showModel = smBodyWear;
         modelPlayer.bipedCloak.showModel = smCloak;
+    }
+
+    @Override
+    protected ResourceLocation getEntityTexture(AbstractClientPlayer player)
+    {
+        ResourceLocation own = ClientProxy.getEntityTexture(player, null);
+        if (own != null)
+            return own;
+        return super.getEntityTexture(player);
     }
 
     private int getFlags(EntityPlayer player)

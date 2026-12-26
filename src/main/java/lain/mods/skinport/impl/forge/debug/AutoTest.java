@@ -67,6 +67,7 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.model.ModelBiped;
 import net.minecraft.client.model.ModelRenderer;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.ImageBufferDownload;
 import net.minecraft.client.renderer.ThreadDownloadImageData;
 import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderManager;
@@ -200,6 +201,9 @@ public class AutoTest
     private ShotImage ownSkin;
     private EntityOtherPlayerMP dummy;
     private static final int DUMMY_ID = -515151;
+    private EntityOtherPlayerMP legacyReference;
+    private EntityOtherPlayerMP legacyPreview;
+    private ResourceLocation legacySkinLocation;
     private long leftWorldAt;
 
     private boolean idleWatch;
@@ -599,6 +603,7 @@ public class AutoTest
         otherPlayer("offline-mode player " + OFFLINE_NAME, offlineRef, () -> new GameProfile(MojangReference.offlineId(OFFLINE_NAME), OFFLINE_NAME));
         otherPlayer("online-mode player " + ONLINE_NAME, onlineRef, onlineRef::onlineProfile);
         otherPlayer("player without an account", unknownRef, () -> new GameProfile(MojangReference.offlineId(unknownName), unknownName));
+        legacyLocationPlayer("mod-overridden skin location " + ONLINE_NAME, onlineRef, onlineRef::onlineProfile);
 
         step("server custom: prepare", 2, () -> {
             savedCustomServerSettings = ForgeSkinPort.customServerSettings.getClient();
@@ -692,6 +697,88 @@ public class AutoTest
             analyse(takeFinished(), dummy, ref, false);
             mc.theWorld.removeEntityFromWorld(DUMMY_ID);
             dummy = null;
+        });
+    }
+
+    private static final class LegacyLocationPlayer extends EntityOtherPlayerMP
+    {
+
+        private final ResourceLocation skin;
+
+        LegacyLocationPlayer(net.minecraft.world.World world, GameProfile profile, ResourceLocation skin)
+        {
+            super(world, profile);
+            this.skin = skin;
+        }
+
+        @Override
+        public ResourceLocation getLocationSkin()
+        {
+            return skin;
+        }
+
+        @Override
+        public ResourceLocation getLocationCape()
+        {
+            return null;
+        }
+
+        @Override
+        public boolean func_152123_o()
+        {
+            return true;
+        }
+
+    }
+
+    private void legacyLocationPlayer(String label, MojangReference ref, Supplier<GameProfile> profile)
+    {
+        step(label + ": legacy cache texture", 2, () -> {
+            legacySkinLocation = new ResourceLocation("betterquesting", "textures/skin_cache/" + ref.name);
+            AbstractClientPlayer.getDownloadImageSkin(legacySkinLocation, ref.name);
+            ITextureObject texture = mc.getTextureManager().getTexture(legacySkinLocation);
+            check(texture instanceof ThreadDownloadImageData, label + ": the cache texture is a vanilla download", String.valueOf(texture == null ? null : texture.getClass().getSimpleName()));
+            if (texture instanceof ThreadDownloadImageData && ref.skin != null)
+                ((ThreadDownloadImageData) texture).setBufferedImage(new ImageBufferDownload().parseUserSkin(ref.skin));
+        });
+        step(label + ": spawn", 2, () -> {
+            GameProfile p = profile.get();
+            legacyReference = new EntityOtherPlayerMP(mc.theWorld, p);
+            legacyReference.setPositionAndRotation(mc.thePlayer.posX + 2, mc.thePlayer.boundingBox.minY, mc.thePlayer.posZ + 2, 0F, 0F);
+            legacyReference.lastTickPosX = legacyReference.posX;
+            legacyReference.lastTickPosY = legacyReference.posY;
+            legacyReference.lastTickPosZ = legacyReference.posZ;
+            legacyPreview = new LegacyLocationPlayer(mc.theWorld, p, legacySkinLocation);
+            legacyPreview.setPositionAndRotation(mc.thePlayer.posX + 2, mc.thePlayer.boundingBox.minY, mc.thePlayer.posZ + 2, 0F, 0F);
+            legacyPreview.lastTickPosX = legacyPreview.posX;
+            legacyPreview.lastTickPosY = legacyPreview.posY;
+            legacyPreview.lastTickPosZ = legacyPreview.posZ;
+            SkinCustomization.Flags.put(Side.CLIENT, p.getId(), SkinCustomization.getDefaultFlags() & ~SkinCustomization.cape.getFlag());
+            mc.theWorld.addEntityToWorld(DUMMY_ID, legacyReference);
+            mc.theWorld.addEntityToWorld(DUMMY_ID - 1, legacyPreview);
+            Render render = RenderManager.instance.getEntityRenderObject(legacyPreview);
+            check(render instanceof SkinPortRenderPlayer, label + ": SkinPort renders the preview", render == null ? "null" : render.getClass().getName());
+        });
+        probe(label, 2, pt -> {
+            ShotImage reference = shot.take(legacyReference);
+            ShotImage preview = shot.take(legacyPreview);
+            double mismatch = ShotImage.mismatch(reference, preview, 0);
+            check(mismatch == 0D, label + ": a mod-overridden location draws the same picture as SkinPort", String.format(Locale.ROOT, "%.2f%% of the player differs", 100D * mismatch));
+            if (mismatch != 0D)
+                preview.save(file("sp-legacy-location.png"));
+            boolean extruded = ExtrudedSkinLayers.isEnabled();
+            ExtrudedSkinLayers.setEnabled(true);
+            ShotImage referenceSolid = shot.take(legacyReference);
+            ShotImage previewSolid = shot.take(legacyPreview);
+            ExtrudedSkinLayers.setEnabled(extruded);
+            double solidMismatch = ShotImage.mismatch(referenceSolid, previewSolid, 0);
+            check(solidMismatch == 0D, label + ": solid layers draw the same picture for a mod-overridden location", String.format(Locale.ROOT, "%.2f%% of the player differs", 100D * solidMismatch));
+            int[] legacySize = textureSize(mc.getTextureManager().getTexture(legacySkinLocation));
+            check(legacySize[0] == 64 && legacySize[1] == 32, label + ": the mod cache texture stays the legacy 64x32 one", legacySize[0] + "x" + legacySize[1]);
+            mc.theWorld.removeEntityFromWorld(DUMMY_ID);
+            mc.theWorld.removeEntityFromWorld(DUMMY_ID - 1);
+            legacyReference = null;
+            legacyPreview = null;
         });
     }
 

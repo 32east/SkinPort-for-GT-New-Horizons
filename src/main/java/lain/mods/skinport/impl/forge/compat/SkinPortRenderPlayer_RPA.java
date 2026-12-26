@@ -16,6 +16,7 @@ import net.minecraft.client.model.ModelBiped;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
 public class SkinPortRenderPlayer_RPA extends RenderPlayer
@@ -75,6 +76,15 @@ public class SkinPortRenderPlayer_RPA extends RenderPlayer
         modelPlayer.bipedRightArmwear.showModel = smRightArmwear;
         modelPlayer.bipedBodyWear.showModel = smBodyWear;
         modelPlayer.bipedCloak.showModel = smCloak;
+    }
+
+    @Override
+    protected ResourceLocation getEntityTexture(AbstractClientPlayer player)
+    {
+        ResourceLocation own = ClientProxy.getEntityTexture(player, null);
+        if (own != null)
+            return own;
+        return super.getEntityTexture(player);
     }
 
     private int getFlags(EntityPlayer player)

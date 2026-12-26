@@ -139,6 +139,12 @@ public class ClientProxy extends CommonProxy implements IResourceManagerReloadLi
         return resolve(player).location;
     }
 
+    public static ResourceLocation getEntityTexture(AbstractClientPlayer player, ResourceLocation result)
+    {
+        ResourceLocation location = resolve(player).location;
+        return location != null ? location : result;
+    }
+
     /**
      * Resolves this frame's (texture, model) pair for a player, at most once per frame.
      */
